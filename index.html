@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OTC 助手</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/blueimp-md5/2.19.0/js/md5.min.js"></script>
+    <style>
+        :root { --primary: #1a73e8; --success: #188038; --danger: #d93025; --warning: #f29900; --bg: #f7f9fc; }
+        body { font-family: -apple-system, sans-serif; background: var(--bg); margin: 0; padding-bottom: 70px; }
+        
+        /* 登入卡片樣式 */
+        .login-container { display: flex; justify-content: center; padding: 40px 20px; }
+        .card { background: white; padding: 25px; border-radius: 16px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); width: 100%; max-width: 400px; }
+        
+        input { width: 100%; padding: 14px; margin-bottom: 12px; border: 1px solid #ddd; border-radius: 10px; box-sizing: border-box; font-size: 16px; }
+        .btn-main { background: var(--primary); color: white; border: none; border-radius: 10px; width: 100%; padding: 14px; font-weight: bold; cursor: pointer; }
+
+        /* 導航欄樣式 */
+        .nav-bar { position: fixed; bottom: 0; left: 0; right: 0; background: white; display: flex; height: 60px; border-top: 1px solid #eee; box-shadow: 0 -2px 10px rgba(0,0,0,0.05); }
+        .nav-item { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 12px; color: #888; cursor: pointer; }
+        .nav-item.active { color: var(--primary); font-weight: bold; }
+        .nav-icon { font-size: 20px; margin-bottom: 2px; }
+
+        /* 分頁樣式 */
+        .page { display: none; padding: 15px; }
+        .page.active { display: block; }
+        .order-item { background: white; border-radius: 12px; padding: 15px; margin-bottom: 12px; border: 1px solid #eee; }
+        .ing-item { border-left: 5px solid var(--warning); background: #fffcf0; }
+        .amount { color: var(--danger); font-size: 20px; font-weight: bold; }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+
+    <!-- 登入頁面 -->
+    <div id="login-page" class="login-container">
+        <div class="card">
+            <h2 style="text-align:center; color:var(--primary)">OTC 系統登入</h2>
+            <input type="text" id="acc" placeholder="帳號">
+            <input type="password" id="pwd" placeholder="密碼">
+            <input type="text" id="code" placeholder="谷歌驗證碼">
+            <button class="btn-main" onclick="submitV9()">立即登入</button>
+        </div>
+    </div>
+
+    <!-- 主程式介面 (登入後顯示) -->
+    <div id="app-content" class="hidden">
+        
+        <!-- 買幣分頁 -->
+        <div id="page-buy" class="page active">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:15px;">
+                <h3 style="margin:0;">買幣大廳</h3>
+                <span style="font-size:14px; color:#666;">匯率: <b>7.20</b></span>
+            </div>
+            <div style="font-weight:bold; margin-bottom:10px; color:var(--warning)">進行中訂單</div>
+            <div id="ing-list">同步中...</div>
+            <hr style="border:0; border-top:1px solid #eee; margin:15px 0;">
+            <div style="font-weight:bold; margin-bottom:10px;">可搶單列表</div>
+            <div id="order-list">同步中...</div>
+        </div>
+
+        <!-- 賣幣分頁 (佔位) -->
+        <div id="page-sell" class="page">
+            <h3 style="text-align:center; margin-top:50px; color:#999;">賣幣功能開發中</h3>
+        </div>
+
+        <!-- 個人分頁 -->
+        <div id="page-user" class="page">
+            <div class="card" style="margin-top:20px;">
+                <h3 style="margin-top:0;">個人中心</h3>
+                <p>帳號：<span id="user-display">---</span></p>
+                <p>狀態：<span style="color:var(--success)">已登入 (v9)</span></p>
+                <button class="btn-main" style="background:#666;" onclick="location.reload()">登出系統</button>
+            </div>
+        </div>
+
+        <!-- 底部導航欄 -->
+        <div class="nav-bar">
+            <div class="nav-item active" onclick="switchPage('buy', this)">
+                <span class="nav-icon">💰</span>
+                <span>買幣</span>
+            </div>
+            <div class="nav-item" onclick="switchPage('sell', this)">
+                <span class="nav-icon">📊</span>
+                <span>賣幣</span>
+            </div>
+            <div class="nav-item" onclick="switchPage('user', this)">
+                <span class="nav-icon">👤</span>
+                <span>個人</span>
+            </div>
+        </div>
+    </div>
+
+<script>
+    const API_BASE = "https://api.colorwin.com/";
+    const MD5_SALT = "R:M'3p&_";
+    let STATE = { token: "", exrate: 7.2, username: "" };
+
+    // --- 分頁切換邏輯 ---
+    function switchPage(pageId, el) {
+        document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+        document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+        
+        document.getElementById('page-' + pageId).classList.add('active');
+        el.classList.add('active');
+    }
+
+    // --- 登入邏輯 ---
+    async function submitV9() {
+        const u = document.getElementById('acc').value;
+        const p = document.getElementById('pwd').value;
+        const c = document.getElementById('code').value;
+        const hashedPwd = md5(MD5_SALT + p);
+        const isMobileStr = `Android_1.1.30_userDevice_Xiaomi_M2102J20SG_13_userAppName_com.jingyu.pay`;
+
+        try {
+            const response = await fetch(`${API_BASE}api/auth`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    "loginid": u, "password": hashedPwd, "code": c,
+                    "roleName": "会员", "IP": "127.0.0.1", "version": "v9", "ismobile": isMobileStr
+                })
+            });
+            const data = await response.json();
+            if (data.code === 0) {
+                STATE.token = data.data.token;
+                STATE.username = u;
+                document.getElementById('user-display').innerText = u;
+                document.getElementById('login-page').classList.add('hidden');
+                document.getElementById('app-content').classList.remove('hidden');
+                startApp();
+            } else { alert(data.msg); }
+        } catch (e) { alert("連線失敗"); }
+    }
+
+    function startApp() {
+        refreshData();
+        setInterval(refreshData, 10000);
+    }
+
+    async function refreshData() {
+        // 只有在「買幣」分頁時才頻繁刷新，節省資源
+        if(document.getElementById('page-buy').classList.contains('active')) {
+            await fetchIngOrders();
+            await fetchBuyList();
+        }
+    }
+
+    // 獲取進行中 (PaymentMatching)
+    async function fetchIngOrders() {
+        try {
+            const res = await fetch(`${API_BASE}api/user/PaymentMatching`, { headers: { 'Authorization': `Bearer ${STATE.token}` } });
+            const d = await res.json();
+            const list = d.data || [];
+            const container = document.getElementById('ing-list');
+            
+            if (list.length === 0) {
+                container.innerHTML = "<p style='color:#999; font-size:13px; text-align:center;'>暫無進行中訂單</p>";
+                return;
+            }
+
+            container.innerHTML = list.map(item => `
+                <div class="order-item ing-item">
+                    <div style="font-size:12px; color:#666;">單號: ${item.orderNo}</div>
+                    <div class="amount">¥ ${item.score}</div>
+                    <div style="font-size:13px; margin:5px 0;">
+                        <b>卡號:</b> ${item.bankNo}<br>
+                        <b>收款:</b> ${item.ownerName}
+                    </div>
+                </div>
+            `).join('');
+        } catch (e) {}
+    }
+
+    // 獲取待搶單 (pendingPush)
+    async function fetchBuyList() {
+        try {
+            const res = await fetch(`${API_BASE}api/user/pendingPush`, { headers: { 'Authorization': `Bearer ${STATE.token}` } });
+            const d = await res.json();
+            const list = d.data || [];
+            const container = document.getElementById('order-list');
+
+            if (list.length === 0) {
+                container.innerHTML = "<p style='color:#999; font-size:13px; text-align:center;'>目前無可搶單據</p>";
+                return;
+            }
+
+            container.innerHTML = list.map(item => `
+                <div class="order-item">
+                    <div style="font-size:12px; color:#888;">系統單號: ${item.orderNo}</div>
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px;">
+                        <div>
+                            <div class="amount">¥ ${item.score}</div>
+                            <div style="color:var(--success); font-size:12px;">≈ ${(item.score / STATE.exrate).toFixed(2)} USDT</div>
+                        </div>
+                        <button style="background:var(--primary); color:white; padding:8px 15px; border-radius:6px; border:none;" onclick="grab('${item.id}')">搶單</button>
+                    </div>
+                </div>
+            `).join('');
+        } catch (e) {}
+    }
+
+    async function grab(id) {
+        try {
+            const res = await fetch(`${API_BASE}api/user/PaymentMatching?id=${id}`, { headers: { 'Authorization': `Bearer ${STATE.token}` } });
+            const d = await res.json();
+            alert(d.msg);
+            refreshData();
+        } catch (e) {}
+    }
+</script>
+</body>
+</html>
